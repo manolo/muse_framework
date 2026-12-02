@@ -33,6 +33,10 @@
 #include "ui/qml/Muse/Ui/navigationsection.h"
 #include "uicomponents/qml/Muse/UiComponents/abstractmenumodel.h"
 
+#include "idockwindow.h"
+#include "dockpageview.h"
+#include "internal/dockbase.h"
+
 #include "docktypes.h"
 
 #include "dockpanelview.h"
@@ -290,4 +294,24 @@ void DockFrameModel::handleMenuItem(const QString& itemId) const
     if (menuModel) {
         menuModel->handleMenuItem(itemId);
     }
+}
+
+bool DockFrameModel::notifyTitleBarDoubleClicked()
+{
+    KDDockWidgets::QtQuick::DockWidget* dockWidget = currentDockWidget();
+    if (!dockWidget) {
+        return false;
+    }
+
+    IDockWindow* window = dockWindowProvider()->window();
+    DockPageView* page = window ? window->currentPage() : nullptr;
+    DockBase* dock = page ? page->dockByName(dockWidget->uniqueName()) : nullptr;
+    if (!dock) {
+        return false;
+    }
+
+    //! NOTE: Returns true if the dock is floating, so the default dock/undock toggle is skipped
+    const bool isFloating = dock->floating();
+    emit dock->titleBarDoubleClicked();
+    return isFloating;
 }

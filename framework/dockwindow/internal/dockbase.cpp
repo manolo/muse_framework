@@ -24,6 +24,9 @@
 
 #include <QRect>
 #include <QTimer>
+#include <QScreen>
+#include <QGuiApplication>
+#include <QQuickWindow>
 
 #include "log.h"
 
@@ -63,6 +66,13 @@ static KDDockWidgets::Core::Group* groupForDockWidget(KDDockWidgets::Core::DockW
     auto* view = qobject_cast<KDDockWidgets::QtQuick::DockWidget*>(
         KDDockWidgets::QtQuick::asQQuickItem(dw));
     return view ? view->group() : nullptr;
+}
+
+static QWindow* floatingWindowFor(KDDockWidgets::Core::DockWidget* dw)
+{
+    KDDockWidgets::Core::FloatingWindow* fw = dw ? dw->floatingWindow() : nullptr;
+    QQuickItem* item = fw ? KDDockWidgets::QtQuick::asQQuickItem(fw->view()) : nullptr;
+    return item ? item->window() : nullptr;
 }
 
 static KDDockWidgets::QtQuick::Group* groupViewFor(KDDockWidgets::Core::Group* group)
@@ -143,6 +153,13 @@ QPoint DockBase::globalPosition() const
 {
     if (!m_dockWidget) {
         return QPoint();
+    }
+
+    //! NOTE: When floating, return the floating window's position (matches setFloatingPosition)
+    if (m_floating) {
+        if (QWindow* window = floatingWindowFor(m_dockWidget)) {
+            return window->position();
+        }
     }
 
     KDDockWidgets::Core::Group* group = groupForDockWidget(m_dockWidget);
@@ -584,6 +601,14 @@ void DockBase::resize(int width, int height)
         return;
     }
 
+    //! NOTE: A floating dock is not in a layout that could grow it, so resize its window,
+    //! which is larger than the content by the shadow on each side (see applySizeConstraints)
+    if (KDDockWidgets::Core::FloatingWindow* window = m_dockWidget->floatingWindow()) {
+        const int shadow = 2 * (DOCK_WINDOW_SHADOW + 1 /*border*/);
+        window->view()->setSize(width + shadow, height + shadow);
+        return;
+    }
+
     int left = 0;
     int top = 0;
     int right = 0;
@@ -605,6 +630,17 @@ void DockBase::resize(int width, int height)
     m_dockWidget->resizeInLayout(left, top, right, bottom);
 }
 
+void DockBase::setFloatingPosition(int x, int y)
+{
+    if (!m_floating) {
+        return;
+    }
+
+    if (QWindow* window = floatingWindowFor(m_dockWidget)) {
+        window->setPosition(x, y);
+    }
+}
+
 muse::ui::INavigationSection* DockBase::navigationSection() const
 {
     return m_navigationSection;
@@ -618,6 +654,49 @@ muse::ui::NavigationSection* DockBase::navigationSection_property() const
 int DockBase::contentNavigationPanelOrderStart() const
 {
     return m_contentNavigationPanelOrderStart;
+}
+
+int DockBase::nonContentsHeight() const
+{
+    KDDockWidgets::QtQuick::Group* groupView = groupViewFor(groupForDockWidget(m_dockWidget));
+    const QQuickItem* visualItem = groupView ? groupView->visualItem() : nullptr;
+    return visualItem ? visualItem->property("nonContentsHeight").toInt() : 0;
+}
+
+int DockBase::floatingWindowOverhead() const
+{
+    //! NOTE: applySizeConstraints already makes the floating window larger than the content
+    //! by its shadow, and the window has no title bar of its own, so nothing is added on top
+    return 0;
+}
+
+QScreen* DockBase::currentScreen() const
+{
+    if (QWindow* window = floatingWindowFor(m_dockWidget)) {
+        if (QScreen* screen = window->screen()) {
+            return screen;
+        }
+    }
+
+    if (QQuickWindow* window = this->window()) {
+        if (QScreen* screen = window->screen()) {
+            return screen;
+        }
+    }
+
+    return QGuiApplication::primaryScreen();
+}
+
+QSize DockBase::currentScreenSize() const
+{
+    QScreen* screen = currentScreen();
+    return screen ? screen->availableSize() : QSize(1920, 1080);
+}
+
+QPoint DockBase::currentScreenPosition() const
+{
+    QScreen* screen = currentScreen();
+    return screen ? screen->availableGeometry().topLeft() : QPoint(0, 0);
 }
 
 void DockBase::componentComplete()
