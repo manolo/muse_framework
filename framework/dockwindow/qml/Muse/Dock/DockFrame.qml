@@ -165,6 +165,11 @@ Rectangle {
         titleBarCpp: root.titleBarCpp
 
         onDoubleClicked: function(mouse) {
+            //! NOTE: Let the dock handle the double click itself; a floating dock skips the default dock/undock toggle
+            if (frameModel.notifyTitleBarDoubleClicked()) {
+                return
+            }
+
             if (titleBarComp) {
                 let pos = titleBarMouseArea.mapToItem(titleBarComp, mouse.x, mouse.y)
                 titleBarComp.doubleClicked(pos)
